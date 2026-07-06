@@ -1,0 +1,207 @@
+-- DOORS Helper V1.6 Figure-Breaker (Fix Rush, Screech, Items, Keys & Doors | BLIND FIGURE & 100% BOOKS)
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local LocalPlayer = Players.LocalPlayer
+
+local fullBrightEnabled = true
+local espEnabled = true
+local notifierEnabled = true
+local autoHeartEnabled = true
+local fastInteractEnabled = true
+
+local origAmbient = Lighting.Ambient
+local origOutdoorAmbient = Lighting.OutdoorAmbient
+
+local function notify(title, text, duration)
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = title,
+        Text = text,
+        Duration = duration or 3
+    })
+end
+
+notify("DOORS Helper V1.6", "Запущена версия Figure-Breaker! Книги под контролем...", 5)
+
+--- 1. FullBright ---
+task.spawn(function()
+    while true do
+        if fullBrightEnabled then
+            Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+            Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+        else
+            Lighting.Ambient = origAmbient
+            Lighting.OutdoorAmbient = origOutdoorAmbient
+        end
+        task.wait(1)
+    end
+end)
+
+--- 2. СЛЕПОТА ДЛЯ ФИГУРЫ (Блокировка звука шагов) ---
+RunService.Heartbeat:Connect(function()
+    -- Если мы в 50 комнате, принудительно глушим звук ходьбы нашего персонажа для сервера
+    local char = LocalPlayer.Character
+    if char and Workspace.CurrentRooms:FindFirstChild("50") then
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            for _, v in pairs(hrp:GetChildren()) do
+                if v:IsA("Sound") and (v.Name:lower():find("step") or v.Name:lower():find("run")) then
+                    v.Volume = 0 -- Фигура ориентируется на громкость звуков шагов
+                end
+            end
+        end
+    end
+end)
+
+--- 3. Исправленный Направленный ESP ---
+local function applyHighlight(obj, color, name)
+    if not obj or obj:FindFirstChild("DoorsESP") then return end
+    
+    local nameLower = obj.Name:lower()
+    if nameLower:find("wardrobe") or nameLower:find("bed") or nameLower:find("shelf") or nameLower:find("desk") or nameLower:find("painting") or nameLower:find("typewriter") then
+        return
+    end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "DoorsESP"
+    highlight.FillColor = color
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.4
+    highlight.OutlineTransparency = 0.1
+    highlight.Parent = obj
+    
+    local billboard = Instance.new("BillboardGui", obj)
+    billboard.Name = "DoorsESPTag"
+    billboard.AlwaysOnTop = true
+    billboard.Size = UDim2.new(0, 120, 0, 30)
+    billboard.StudsOffset = Vector3.new(0, 1.5, 0)
+    
+    local label = Instance.new("TextLabel", billboard)
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = color
+    label.Font = Enum.Font.SourceSansBold
+    label.TextSize = 13
+end
+
+-- Сканирование комнат на предметы
+local function scanRoomESP(room)
+    if not espEnabled then return end
+    
+    local nextRoomNum = tonumber(room.Name) and (tonumber(room.Name) + 1)
+    
+    for _, item in pairs(room:GetDescendants()) do
+        -- 🔑 ТОЧНЫЙ ПОИСК КЛЮЧЕЙ
+        if item.Name == "KeyObtain" or item.Name == "Key" then
+            applyHighlight(item, Color3.fromRGB(0, 255, 255), "КЛЮЧ 🔑")
+        end
+        
+        -- 🚪 НАСТОЯЩИЕ ДВЕРИ
+        if item.Name == "Door" and item:IsA("BasePart") and item.Parent:FindFirstChild("Sign") then
+            local label = item.Parent.Sign:FindFirstChildOfClass("TextLabel")
+            if label and tonumber(label.Text) == nextRoomNum then
+                applyHighlight(item, Color3.fromRGB(0, 255, 0), "ПРАВИЛЬНАЯ ДВЕРЬ 🚪")
+            end
+        end
+
+        -- 📘 100% ПОИСК КНИГ (По контейнерам и триггерам подбора)
+        local isBookContainer = false
+        if item.Name == "LiveBookModel" or item.Name == "Book" or item.Name == "BookModel" then
+            isBookContainer = true
+        elseif item:IsA("ProximityPrompt") and item.Parent and (item.Parent.Name:lower():find("book") or item.ActionText:lower():find("book") or item.ActionText:lower():find("взять")) then
+            isBookContainer = true
+        end
+
+        if isBookContainer then
+            -- Подсвечиваем саму модель, где лежит книга
+            local target = item:IsA("ProximityPrompt") and item.Parent or item
+            applyHighlight(target, Color3.fromRGB(255, 0, 255), "📘 КНИГА ЗДЕСЬ")
+        elseif item.Name == "LiveFuseModel" or item.Name == "Fuse" then
+            applyHighlight(item, Color3.fromRGB(255, 165, 0), "⚡ ПРЕДОХРАНИТЕЛЬ")
+        end
+        
+        -- 🪙 ЗОЛОТЫЕ СЛИТКИ
+        if item.Name == "GoldPile" and item:IsA("BasePart") and item.Size.Y > 0.3 then
+            applyHighlight(item, Color3.fromRGB(255, 215, 0), "ЗОЛОТОЙ СЛИТОК 🪙")
+        end
+        
+        -- 🎒 МЕЛКИЙ ЛУТ
+        if item:IsA("ProximityPrompt") and item.Parent and item.Parent:IsA("Model") then
+            local parentName = item.Parent.Name:lower()
+            if not parentName:find("wardrobe") and not parentName:find("bed") and not parentName:find("shelf") and not parentName:find("desk") and not parentName:find("painting") and not parentName:find("typewriter") and not parentName:find("coin") and not parentName:find("gold") and not parentName:find("door") and not parentName:find("key") and not parentName:find("book") then
+                local displayName = "ПРЕДМЕТ 🎒"
+                if parentName:find("lockpick") then displayName = "ОТМЫЧКИ 🔨"
+                elseif parentName:find("vitamins") then displayName = "ВИТАМИНЫ 💊"
+                elseif parentName:find("battery") then displayName = "БАТАРЕЙКА 🔋"
+                elseif parentName:find("lighter") then displayName = "ЗАЖИГАЛКА 🔥"
+                elseif parentName:find("flashlight") then displayName = "ФОНАРИК 🔦"
+                elseif parentName:find("crucifix") then displayName = "РАСПЯТИЕ ✝️"
+                end
+                applyHighlight(item.Parent, Color3.fromRGB(30, 144, 255), displayName)
+            end
+        end
+    end
+end
+
+Workspace.CurrentRooms.ChildAdded:Connect(function(room)
+    task.wait(0.5)
+    scanRoomESP(room)
+end)
+for _, room in pairs(Workspace.CurrentRooms:GetChildren()) do scanRoomESP(room) end
+
+--- 4. МОНСТРЫ И СКРИТЧ ---
+local function checkMonster(child)
+    if not notifierEnabled then return end
+    local name = child.Name:lower()
+    if name:find("rush") then
+        notify("⚠️ ВНИМАНИЕ! ⚠️", "РАШ ИДЕТ! ПРЯЧЬСЯ!", 5)
+        applyHighlight(child, Color3.fromRGB(255, 0, 0), "РАШ 💀")
+    elseif name:find("ambush") then
+        notify("🚨 КРИТИЧЕСКАЯ УГРОЗА! 🚨", "АМБУШ ИДЕТ!", 6)
+        applyHighlight(child, Color3.fromRGB(255, 0, 0), "АМБУШ ☠️")
+    elseif name:find("eyes") then
+        notify("👀 ГЛАЗА! 👀", "СМОТРИ В ПОЛ!", 5)
+        applyHighlight(child, Color3.fromRGB(180, 0, 255), "ГЛАЗА 👁️")
+    elseif name:find("figure") or name:find("seek") then
+        applyHighlight(child, Color3.fromRGB(255, 0, 0), "БОСС 👹")
+    end
+end
+Workspace.ChildAdded:Connect(checkMonster)
+
+local function handleScreech(child)
+    if child.Name == "Screech" then
+        notify("🤫 СКРИТЧ НАПАЛ! 🤫", "ОГЛЯНИСЬ!", 4)
+        applyHighlight(child, Color3.fromRGB(255, 0, 0), "СКРИТЧ 👾")
+    end
+end
+Workspace.CurrentCamera.ChildAdded:Connect(handleScreech)
+SoundService.DescendantAdded:Connect(function(sound)
+    if sound:IsA("Sound") and (sound.SoundId:find("5869927192") or sound.SoundId:find("9114223613") or sound.Name:lower():find("screech")) then
+        notify("🤫 ПСССТ! 🤫", "Скритч рядом!", 3)
+    end
+end)
+
+--- 5. Авто-Сердце ---
+LocalPlayer.PlayerGui.ChildAdded:Connect(function(gui)
+    if not autoHeartEnabled then return end
+    if gui.Name == "Heartbeat" then
+        task.spawn(function()
+            local event = ReplicatedStorage:FindFirstChild("EntityInfo") and ReplicatedStorage.EntityInfo:FindFirstChild("Heartbeat")
+            if event then while gui.Parent do event:FireServer(true) task.wait(0.2) end end
+        end)
+    end
+end)
+
+--- 6. Мгновенный подбор ---
+RunService.Heartbeat:Connect(function()
+    if not fastInteractEnabled then return end
+    for _, room in pairs(Workspace.CurrentRooms:GetChildren()) do
+        for _, item in pairs(room:GetDescendants()) do
+            if item:IsA("ProximityPrompt") then item.HoldDuration = 0; item.MaxActivationDistance = 15 end
+        end
+    end
+end)
